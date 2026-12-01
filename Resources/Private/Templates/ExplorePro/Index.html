@@ -1,0 +1,22 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers" data-namespace-typo3-fluid="true">
+<f:layout name="Module"/>
+<f:section name="Content">
+    <h1>Explore T3AI Pro</h1>
+    <p class="lead">You are using T3AI Free. Pro unlocks advanced AI workflows for TYPO3.</p>
+    <div class="row">
+        <f:for each="{cards}" as="card">
+            <div class="col-md-6 col-xl-4 mb-3">
+                <div class="card card-size-small">
+                    <div class="card-body">
+                        <span class="badge badge-success mb-2">Pro</span>
+                        <h2 class="card-title h4">{card.title}</h2>
+                        <p>{card.description}</p>
+                        <p class="text-muted"><strong>Benefit:</strong> {card.benefit}</p>
+                        <a class="btn btn-primary" href="{upgradeProductUrl}" target="_blank" rel="noreferrer">Upgrade to Pro</a>
+                    </div>
+                </div>
+            </div>
+        </f:for>
+    </div>
+</f:section>
+</html>
