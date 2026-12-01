@@ -1,0 +1,1 @@
+/* Explore Pro module — reserved for future soft interactions */
