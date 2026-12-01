@@ -1,0 +1,43 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers" xmlns:core="http://typo3.org/ns/TYPO3/CMS/Core/ViewHelpers" data-namespace-typo3-fluid="true">
+<f:layout name="Module"/>
+<f:section name="content">
+    <div class="module t3ai-module">
+        <f:render partial="FreeBackend/ModuleTabs" arguments="{_all}" />
+        <div class="module-body t3js-module-body">
+            <div class="module-body-container t3js-module-body-container">
+                <div class="aiu-module-page">
+                    <div class="aiu-module-content">
+                        <div class="aiu-tab-page-header mb-3">
+                            <div class="aiu-tab-page-header__main min-w-0">
+                                <div class="aiu-providers__heading">
+                                    <h1 class="mb-0">Content</h1>
+                                    <p class="text-variant mb-0">Free writing help in the RTE and on selected fields.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <h2 class="h4 mt-4">Rich text editor</h2>
+                        <ol>
+                            <li>Edit a content element with an RTE field.</li>
+                            <li>Use the toolbar: <strong>T3AI</strong> (generate), <strong>Commands</strong>, <strong>Assistance</strong>.</li>
+                            <li>Select text first for rewrite-style commands.</li>
+                        </ol>
+
+                        <h2 class="h4 mt-4">Field suggestions</h2>
+                        <p>Use the T3AI Free icon next to allowlisted fields:</p>
+                        <ul>
+                            <li><code>pages</code>: seo_title, description, keywords, abstract</li>
+                            <li><code>tt_content</code>: header, subheader, bodytext</li>
+                        </ul>
+
+                        <p class="text-muted mb-0">
+                            Translation, page wizards, AI Agent and media AI are Pro —
+                            <a href="{upgradeProductUrl}" target="_blank" rel="noreferrer">Upgrade to Pro</a>.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</f:section>
+</html>
