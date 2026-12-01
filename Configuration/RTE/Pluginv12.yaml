@@ -7,6 +7,10 @@ editor:
   config:
     importModules:
       - { module: '@nitsan/nst3ai/pluginv12.js', exports: ['T3Ai'] }
+      - { module: '@nitsan/nst3ai/t3ai-commands-free.js', exports: ['T3AiCommandsFree'] }
+      - { module: '@nitsan/nst3ai/t3ai-assistance-free.js', exports: ['T3AiAssistanceFree'] }
     toolbar:
       items:
         - t3ai
+        - t3aicommandsfree
+        - t3aiassistancefree
