@@ -51,6 +51,11 @@
             <trans-unit id="page.seoMetadata">
                 <source>Metadata</source>
             </trans-unit>            
-        </body>
+        			<trans-unit id="page.description"><source>Meta description</source></trans-unit>
+					<trans-unit id="page.keywords"><source>Keywords</source></trans-unit>
+					<trans-unit id="seo.button.generate"><source>Generate</source></trans-unit>
+					<trans-unit id="upgrade.contextual.seo"><source>Need mass SEO, schema and scores?</source></trans-unit>
+					<trans-unit id="upgrade.contextual.rte"><source>Need AI Agent and advanced writing workflows?</source></trans-unit>
+		</body>
     </file>
 </xliff>
