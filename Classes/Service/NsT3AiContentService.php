@@ -50,9 +50,9 @@ class NsT3AiContentService
      */
     protected UriBuilder $uriBuilder;
 
-    protected bool $nonLegacyModel;
-
     protected int $languageId;
+
+    protected \NITSAN\NsT3Ai\Service\Ai\T3AiCompletionGateway $completionGateway;
 
     /**
      * @param PageRepository $pageRepository
@@ -67,17 +67,17 @@ class NsT3AiContentService
         SiteMatcher $siteMatcher,
         RequestFactory $requestFactory,
         UriBuilder $uriBuilder,
-        bool $nonLegacyModel,
         array $languages,
-        array $extConf
+        array $extConf,
+        \NITSAN\NsT3Ai\Service\Ai\T3AiCompletionGateway $completionGateway
     ) {
         $this->pageRepository = $pageRepository;
         $this->siteMatcher = $siteMatcher;
         $this->requestFactory = $requestFactory;
         $this->languages = $languages;
         $this->extConf = $extConf;
-        $this->nonLegacyModel = $nonLegacyModel;
         $this->uriBuilder = $uriBuilder;
+        $this->completionGateway = $completionGateway;
         $this->languageId = $this->getLanguageId();
     }
 
@@ -95,7 +95,8 @@ class NsT3AiContentService
         $locale = $this->getLocale((int)$parsedBody['pageId']);
         $previewUrl = $this->getPreviewUrl((int)$parsedBody['pageId'], $this->languageId);
         $strippedPageContent = $this->stripPageContent($this->fetchContentFromUrl($previewUrl));
-        return $this->requestAi($strippedPageContent, $extConfPrompt, $extConfReplaceText, $locale, $parsedBody);
+        $content = $this->enrichSeoSourceContent($strippedPageContent, (int)($parsedBody['pageId'] ?? 0));
+        return $this->requestAi($content, $extConfPrompt, $extConfReplaceText, $locale, $parsedBody);
     }
 
     /**
@@ -103,31 +104,19 @@ class NsT3AiContentService
      */
     public function requestAi(string $content, $extConfPromptPrefix, $extConfReplaceText = '', $languageIsoCode = '', $parsedBody = []): string
     {
-        if (empty($this->extConf['apiKey'])) {
-            throw new Exception('OpenAI API key is not configured', 1737050004);
-        }
-
-        $jsonContent = [
-            'model' => $this->extConf['model'],
+        $prompt = $this->buildPrompt($content, $extConfPromptPrefix, $languageIsoCode, is_array($parsedBody) ? $parsedBody : []);
+        $featureMap = [
+            'openAiPromptPrefixPageTitle' => ['seo.page_title', 'SEO page title'],
+            'openAiPromptPrefixDescription' => ['seo.meta_description', 'SEO meta description'],
+            'openAiPromptPrefixKeywords' => ['seo.keywords', 'SEO keywords'],
         ];
-        $this->addModelSpecificPrompt($jsonContent, $content, $extConfPromptPrefix, $languageIsoCode, $parsedBody);
-
-        $response = $this->requestFactory->request(
-            $this->nonLegacyModel ? 'https://api.openai.com/v1/chat/completions' : 'https://api.openai.com/v1/completions',
-            'POST',
-            [
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                    'Authorization' => 'Bearer ' . $this->extConf['apiKey']
-                ],
-                'json' => $jsonContent
-            ]
+        [$featureKey, $featureLabel] = $featureMap[$extConfPromptPrefix] ?? ['seo.page_title', 'SEO page title'];
+        $generatedText = $this->completionGateway->completeUserPrompt(
+            $prompt,
+            $featureKey,
+            'backend_module',
+            $featureLabel,
         );
-
-        $resJsonBody = $response->getBody()->getContents();
-        $resBody = json_decode($resJsonBody, true);
-        $generatedText = $this->extConf['model'] === 'gpt-4o' || $this->extConf['model'] === 'gpt-4' ?
-            $resBody['choices'][0]['message']['content'] : $resBody['choices'][0]['text'];
         return ltrim(str_replace($extConfReplaceText, '', $generatedText));
     }
 
@@ -201,26 +190,71 @@ class NsT3AiContentService
         }
     }
 
-    protected function addModelSpecificPrompt(array &$jsonContent, string $content, string $extConfPromptPrefix, string $languageIsoCode, array $parsedBody)
+    protected function buildPrompt(string $content, string $extConfPromptPrefix, string $languageIsoCode, array $parsedBody): string
     {
-        if (array_key_exists('prompt', $parsedBody) && $parsedBody['prompt']) {
+        if (!empty($parsedBody['prompt'])) {
             $this->extConf[$extConfPromptPrefix] = $parsedBody['prompt'];
         }
-        if (str_contains($this->extConf[$extConfPromptPrefix], '[Content]')) {
-            $newContent = str_replace('[Content]', $content, $this->extConf[$extConfPromptPrefix]);
-            $finalContent = $newContent . ' in ' . $this->languages[$languageIsoCode];
+        $prefix = (string)($this->extConf[$extConfPromptPrefix] ?? '');
+        $languageName = $this->languages[$languageIsoCode] ?? $languageIsoCode;
+        if (str_contains($prefix, '[Content]')) {
+            $prompt = str_replace('[Content]', $content, $prefix) . ' in ' . $languageName;
         } else {
-            $finalContent = $this->extConf[$extConfPromptPrefix] . ' in ' . $this->languages[$languageIsoCode] . ":\n\n" . trim($content);
+            $prompt = $prefix . ' in ' . $languageName . ":\n\n" . trim($content);
         }
 
-        if ($this->extConf['model'] === 'gpt-4o' || $this->extConf['model'] === 'gpt-4') {
-            $jsonContent['messages'][] = [
-                'role' => 'user',
-                'content' => $finalContent
-            ];
-        } else {
-            $jsonContent['prompt'] = $finalContent;
+        return $prompt
+            . "\n\nUse the page properties and page text above as the topic."
+            . ' Return exactly five options as a plain numbered list (1. 2. 3. 4. 5.).'
+            . ' Do not ask questions, refuse, or explain. Output only the five options.';
+    }
+
+    protected function enrichSeoSourceContent(string $strippedPageContent, int $pageId): string
+    {
+        $pageContext = $this->buildPageRecordContext($pageId);
+        $body = trim(preg_replace('/\s+/u', ' ', $strippedPageContent) ?? $strippedPageContent);
+        if ($pageContext === '') {
+            return $body !== '' ? $body : 'Untitled page';
         }
+        if ($body === '' || mb_strlen($body) < 40) {
+            return trim($pageContext . ($body !== '' ? "\n\nPage text: " . $body : ''));
+        }
+
+        return trim($body . "\n\n" . $pageContext);
+    }
+
+    protected function buildPageRecordContext(int $pageId): string
+    {
+        if ($pageId <= 0) {
+            return '';
+        }
+        $record = BackendUtility::getRecord('pages', $pageId);
+        if (!is_array($record)) {
+            return '';
+        }
+        if ($this->languageId > 0) {
+            $overlay = BackendUtility::getRecordLocalization('pages', $pageId, $this->languageId);
+            if (is_array($overlay) && isset($overlay[0]) && is_array($overlay[0])) {
+                $record = $overlay[0];
+            }
+        }
+        $lines = [];
+        foreach ([
+            'title' => 'Page title',
+            'nav_title' => 'Navigation title',
+            'subtitle' => 'Subtitle',
+            'seo_title' => 'SEO title',
+            'description' => 'Meta description',
+            'keywords' => 'Keywords',
+            'abstract' => 'Abstract',
+        ] as $field => $label) {
+            $value = trim((string)($record[$field] ?? ''));
+            if ($value !== '') {
+                $lines[] = $label . ': ' . $value;
+            }
+        }
+
+        return $lines === [] ? '' : "Page properties:\n" . implode("\n", $lines);
     }
     
     /**
@@ -427,47 +461,37 @@ class NsT3AiContentService
      * @param array $jsonContent
      * @return array
      */
-
-   public function requestAiForRteContent(array $jsonContent): array
-{
-    if (empty($this->extConf['apiKey'])) {
-        throw new Exception('OpenAI API key is not configured', 1737050004);
-    }
-
-    // Always use the configured model; never trust a client-supplied model name.
-    $requestPayload = [
-        'model' => $this->extConf['model'] ?? ($jsonContent['model'] ?? 'gpt-4o'),
-        'max_tokens' => min(max((int)($jsonContent['max_tokens'] ?? 256), 1), 4000),
-        'temperature' => min(max((float)($jsonContent['temperature'] ?? 0.5), 0.0), 0.9),
-        'top_p' => 1,
-        'n' => min(max((int)($jsonContent['n'] ?? 1), 1), 4),
-        'frequency_penalty' => 0,
-        'presence_penalty' => 0,
-    ];
-
-    if ($this->nonLegacyModel) {
-        $requestPayload['messages'][] = [
-            'role' => 'user',
-            'content' => $jsonContent['prompt'],
-        ];
-        $endpoint = 'https://api.openai.com/v1/chat/completions';
-    } else {
-        $requestPayload['prompt'] = $jsonContent['prompt'];
-        $endpoint = 'https://api.openai.com/v1/completions';
-    }
-
-    $response = $this->requestFactory->request(
-        $endpoint,
-        'POST',
-        [
-            'headers' => [
-                'Content-Type' => 'application/json',
-                'Authorization' => 'Bearer ' . $this->extConf['apiKey']
+    public function requestAiForRteContent(array $jsonContent): array
+    {
+        $prompt = trim((string)($jsonContent['prompt'] ?? ''));
+        if ($prompt === '') {
+            throw new Exception('Empty prompt', 1737050002);
+        }
+        $featureKey = trim((string)($jsonContent['featureKey'] ?? 'rte.generate'));
+        if ($featureKey === '') {
+            $featureKey = 'rte.generate';
+        }
+        $label = match ($featureKey) {
+            'rte.rewrite' => 'RTE rewrite',
+            'rte.commands' => 'RTE commands',
+            'rte.assistance' => 'RTE assistance',
+            'content.tca_field_suggestions' => 'TCA field suggestion',
+            default => 'RTE generate',
+        };
+        $generatedText = $this->completionGateway->completeUserPrompt(
+            $prompt,
+            $featureKey,
+            'backend_module',
+            $label,
+        );
+        return [
+            'choices' => [
+                [
+                    'message' => [
+                        'content' => $generatedText,
+                    ],
+                ],
             ],
-            'json' => $requestPayload
-        ]
-    );
-    $resJsonBody = $response->getBody()->getContents();
-    return json_decode($resJsonBody, true);
-}
+        ];
+    }
 }
