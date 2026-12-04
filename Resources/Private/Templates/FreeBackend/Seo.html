@@ -1,0 +1,33 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers" data-namespace-typo3-fluid="true">
+<f:layout name="Module"/>
+<f:section name="Content">
+    <div class="module t3ai-module">
+        <f:render partial="FreeBackend/ModuleTabs" arguments="{_all}" />
+        <div class="module-body t3js-module-body">
+            <div class="module-body-container t3js-module-body-container">
+                <div class="aiu-module-page">
+                    <div class="aiu-module-content">
+                        <h1>SEO</h1>
+                        <p class="lead">Free SEO: page title, meta description and keywords.</p>
+                        <div class="callout callout-info">
+                            <div class="callout-body">
+                                Select a page in the tree, then open <strong>Content → Page</strong> (Layout)
+                                and use the <strong>T3AI SEO</strong> panel to generate and save suggestions.
+                            </div>
+                        </div>
+                        <ul>
+                            <li>SEO page title → <code>pages.seo_title</code></li>
+                            <li>Meta description → <code>pages.description</code></li>
+                            <li>Keywords → <code>pages.keywords</code></li>
+                        </ul>
+                        <p class="text-muted mb-0">
+                            Mass SEO, scores, schema and social meta are Pro —
+                            <a href="{upgradeProductUrl}" target="_blank" rel="noreferrer">Upgrade to Pro</a>.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</f:section>
+</html>

@@ -105,8 +105,10 @@ class T3AiController
             || strpos($e->getMessage(), 'You need to provide your API key') !== false
             || str_contains($e->getMessage(), 'Incorrect API key')
             || str_contains($e->getMessage(), 'invalid_api_key')
+            || str_contains($e->getMessage(), 'AI Foundation')
+            || str_contains($e->getMessage(), 'No usable provider')
         ) {
-            return $this->jsonErrorResponse($response, 'NsT3Ai.missingApiKey');
+            return $this->jsonErrorResponse($response, 'NsT3Ai.afNotConfigured');
         }
         if (str_contains($e->getMessage(), 'exceeded your current quota')) {
             return $this->jsonErrorResponse($response, 'NsT3Ai.exceededQuota');
@@ -123,8 +125,8 @@ class T3AiController
         if ($e->getCode() === 1737050003) {
             return $this->jsonErrorResponse($response, 'NsT3Ai.invalidField');
         }
-        if ($e->getCode() === 1737050004) {
-            return $this->jsonErrorResponse($response, 'NsT3Ai.missingApiKey');
+        if ($e->getCode() === 1737050004 || $e->getCode() === 1737050005) {
+            return $this->jsonErrorResponse($response, 'NsT3Ai.afNotConfigured');
         }
         return $this->jsonErrorResponse($response, 'NsT3Ai.error');
     }
@@ -138,6 +140,16 @@ class T3AiController
     public function generatePageTitleAction(ServerRequestInterface $request): ResponseInterface
     {
         return $this->generateSuggestions($request, 'PageTitle');
+    }
+
+    public function generateDescriptionAction(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->generateSuggestions($request, 'Description');
+    }
+
+    public function generateKeywordsAction(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->generateSuggestions($request, 'Keywords');
     }
 
     public function saveAction(ServerRequestInterface $request): ResponseInterface
@@ -313,6 +325,7 @@ class T3AiController
 
             $jsonContent = [
                 'prompt' => (string)($parsedBody['prompt'] ?? ''),
+                'featureKey' => (string)($parsedBody['featureKey'] ?? 'rte.generate'),
                 'max_tokens' => min(max((int)($parsedBody['max_tokens'] ?? 256), 1), self::MAX_TOKENS),
                 'model' => $configuredModel,
                 'temperature' => min(max((float)($parsedBody['temperature'] ?? 0.5), 0.0), 0.9),
@@ -353,5 +366,58 @@ class T3AiController
         }
 
         return $response;
+    }
+
+    public function renderRteCommandTemplate(): ResponseInterface
+    {
+        $registry = GeneralUtility::makeInstance(\NITSAN\NsT3Ai\Service\Ai\FreeRtePromptRegistry::class);
+        $generatedContent = $this->contentService->getTemplateData('RteCommand', [
+            'rteGroup' => $registry->getMainDropdownGroups(),
+        ]);
+        $pageRenderer = GeneralUtility::makeInstance(PageRenderer::class);
+        $pageRenderer->addCssFile('EXT:ns_t3ai/Resources/Public/Css/Rte.css');
+        $pageRenderer->setBodyContent($generatedContent);
+        return $pageRenderer->renderResponse();
+    }
+
+    public function renderRteAssistanceTemplate(): ResponseInterface
+    {
+        $generatedContent = $this->contentService->getTemplateData('RteAssistance', ['count' => 5]);
+        $pageRenderer = GeneralUtility::makeInstance(PageRenderer::class);
+        $pageRenderer->addCssFile('EXT:ns_t3ai/Resources/Public/Css/Rte.css');
+        $pageRenderer->setBodyContent($generatedContent);
+        return $pageRenderer->renderResponse();
+    }
+
+    public function generateTcaFieldSuggestionAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $response = new Response();
+        try {
+            $body = $request->getParsedBody();
+            if (!is_array($body)) {
+                $body = [];
+            }
+            $field = (string)($body['fieldName'] ?? 'abstract');
+            $prompt = trim((string)($body['prompt'] ?? ''));
+            if ($prompt === '') {
+                $prompt = 'Write a concise suggestion for the TYPO3 field "' . $field . '".';
+            }
+            $text = $this->contentService->requestAiForRteContent([
+                'prompt' => $prompt,
+                'featureKey' => 'content.tca_field_suggestions',
+            ]);
+            $content = (string)($text['choices'][0]['message']['content'] ?? '');
+            $response->getBody()->write(json_encode([
+                'success' => true,
+                'output' => $content,
+            ]));
+            return $response;
+        } catch (\Throwable $e) {
+            $response->getBody()->write(json_encode([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ]));
+            return $response;
+        }
     }
 }
