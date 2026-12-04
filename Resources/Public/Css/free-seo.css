@@ -1,0 +1,33 @@
+/* TYPO3 14 tabs add .active and never .show. Bootstrap .fade:not(.show) would hide the pane. */
+.ns-t3ai__seo .tab-pane {
+  display: none;
+  opacity: 1;
+}
+
+.ns-t3ai__seo .tab-pane.active,
+.ns-t3ai__seo .tab-pane.show {
+  display: block;
+  opacity: 1;
+}
+
+/* Pixabay results: each card height follows its image (no stretched empty footer). */
+#t3ai-free-pixabay-result {
+  align-items: flex-start;
+}
+
+#t3ai-free-pixabay-result .t3ai-free-pixabay-card {
+  height: auto;
+  overflow: hidden;
+}
+
+#t3ai-free-pixabay-result .t3ai-free-pixabay-card .card-img-top {
+  width: 100%;
+  height: auto;
+  display: block;
+  object-fit: contain;
+  background: transparent;
+}
+
+#t3ai-free-pixabay-result .t3ai-free-pixabay-card .card-body {
+  flex: 0 0 auto;
+}

@@ -10,7 +10,6 @@ use Psr\Http\Message\ServerRequestInterface;
 use NITSAN\NsT3Ai\Domain\Repository\PageRepository;
 use TYPO3\CMS\Backend\Utility\BackendUtility;
 use TYPO3\CMS\Core\Authentication\BackendUserAuthentication;
-use TYPO3\CMS\Core\Configuration\ExtensionConfiguration;
 use TYPO3\CMS\Core\Exception;
 use TYPO3\CMS\Core\Http\Response;
 use TYPO3\CMS\Core\Page\PageRenderer;
@@ -105,8 +104,10 @@ class T3AiController
             || strpos($e->getMessage(), 'You need to provide your API key') !== false
             || str_contains($e->getMessage(), 'Incorrect API key')
             || str_contains($e->getMessage(), 'invalid_api_key')
+            || str_contains($e->getMessage(), 'AI Foundation')
+            || str_contains($e->getMessage(), 'No usable provider')
         ) {
-            return $this->jsonErrorResponse($response, 'NsT3Ai.missingApiKey');
+            return $this->jsonErrorResponse($response, 'NsT3Ai.afNotConfigured');
         }
         if (str_contains($e->getMessage(), 'exceeded your current quota')) {
             return $this->jsonErrorResponse($response, 'NsT3Ai.exceededQuota');
@@ -123,8 +124,8 @@ class T3AiController
         if ($e->getCode() === 1737050003) {
             return $this->jsonErrorResponse($response, 'NsT3Ai.invalidField');
         }
-        if ($e->getCode() === 1737050004) {
-            return $this->jsonErrorResponse($response, 'NsT3Ai.missingApiKey');
+        if ($e->getCode() === 1737050004 || $e->getCode() === 1737050005) {
+            return $this->jsonErrorResponse($response, 'NsT3Ai.afNotConfigured');
         }
         return $this->jsonErrorResponse($response, 'NsT3Ai.error');
     }
@@ -138,6 +139,16 @@ class T3AiController
     public function generatePageTitleAction(ServerRequestInterface $request): ResponseInterface
     {
         return $this->generateSuggestions($request, 'PageTitle');
+    }
+
+    public function generateDescriptionAction(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->generateSuggestions($request, 'Description');
+    }
+
+    public function generateKeywordsAction(ServerRequestInterface $request): ResponseInterface
+    {
+        return $this->generateSuggestions($request, 'Keywords');
     }
 
     public function saveAction(ServerRequestInterface $request): ResponseInterface
@@ -308,13 +319,10 @@ class T3AiController
                 $this->assertBackendUserCanEditPage($pageId);
             }
 
-            $extConf = GeneralUtility::makeInstance(ExtensionConfiguration::class)->get('ns_t3ai');
-            $configuredModel = (string)($extConf['model'] ?? 'gpt-4o');
-
             $jsonContent = [
                 'prompt' => (string)($parsedBody['prompt'] ?? ''),
+                'featureKey' => (string)($parsedBody['featureKey'] ?? 'rte.generate'),
                 'max_tokens' => min(max((int)($parsedBody['max_tokens'] ?? 256), 1), self::MAX_TOKENS),
-                'model' => $configuredModel,
                 'temperature' => min(max((float)($parsedBody['temperature'] ?? 0.5), 0.0), 0.9),
                 'top_p' => 1,
                 'n' => min(max((int)($parsedBody['n'] ?? 1), 1), self::MAX_N),
@@ -353,5 +361,98 @@ class T3AiController
         }
 
         return $response;
+    }
+
+    public function renderRteCommandTemplate(): ResponseInterface
+    {
+        $registry = GeneralUtility::makeInstance(\NITSAN\NsT3Ai\Service\Ai\FreeRtePromptRegistry::class);
+        $generatedContent = $this->contentService->getTemplateData('RteCommand', [
+            'rteGroup' => $registry->getMainDropdownGroups(),
+        ]);
+        $pageRenderer = GeneralUtility::makeInstance(PageRenderer::class);
+        $pageRenderer->addCssFile('EXT:ns_t3ai/Resources/Public/Css/Rte.css');
+        $pageRenderer->setBodyContent($generatedContent);
+        return $pageRenderer->renderResponse();
+    }
+
+    public function renderRteAssistanceTemplate(): ResponseInterface
+    {
+        $generatedContent = $this->contentService->getTemplateData('RteAssistance', ['count' => 5]);
+        $pageRenderer = GeneralUtility::makeInstance(PageRenderer::class);
+        $pageRenderer->addCssFile('EXT:ns_t3ai/Resources/Public/Css/Rte.css');
+        $pageRenderer->setBodyContent($generatedContent);
+        return $pageRenderer->renderResponse();
+    }
+
+    public function generateTcaFieldSuggestionAction(ServerRequestInterface $request): ResponseInterface
+    {
+        $response = new Response();
+        try {
+            $body = $request->getParsedBody();
+            if (!is_array($body)) {
+                $body = [];
+            }
+            $field = (string)($body['fieldName'] ?? 'abstract');
+            $page = $this->getCurrentPage((int)($body['pageId'] ?? 0), $this->getLanguageId()) ?? [];
+            $source = trim(implode(' ', array_filter([
+                (string)($page['title'] ?? ''),
+                (string)($page['description'] ?? ''),
+                trim(strip_tags((string)($page['abstract'] ?? ''))),
+            ], static fn(string $part): bool => $part !== '')));
+            if ($source === '') {
+                $source = 'this page';
+            }
+            [$featureKey, $instruction] = match ($field) {
+                'seo_title' => ['seo.page_title', 'Write one search-engine title for the page below. 50 to 60 characters. Return only that title.'],
+                'description' => ['seo.meta_description', 'Write one meta description for the page below. Under 160 characters. Return only that description.'],
+                'keywords' => ['seo.keywords', 'Write one comma-separated keyword list for the page below. Return only the keywords.'],
+                'abstract' => ['content.tca_field_suggestions', 'Write one short abstract for the page below. Return only the abstract.'],
+                'header' => ['content.tca_field_suggestions', 'Write one content headline for the page below. Return only the headline.'],
+                'subheader' => ['content.tca_field_suggestions', 'Write one short subheadline for the page below. Return only the subheadline.'],
+                'bodytext' => ['content.tca_field_suggestions', 'Write one short paragraph for the page below. Return only the paragraph.'],
+                default => ['content.tca_field_suggestions', 'Write one plain-text value for the field "' . $field . '" about the page below. Return only that value.'],
+            };
+            $extra = trim((string)($body['prompt'] ?? ''));
+            $prompt = $instruction . ' Do not explain how to write it.'
+                . ($extra !== '' ? "\n\nEditor note: " . $extra : '')
+                . "\n\nPage:\n" . $source;
+            $text = $this->contentService->requestAiForRteContent([
+                'prompt' => $prompt,
+                'featureKey' => $featureKey,
+            ]);
+            $content = $this->firstFieldValue((string)($text['choices'][0]['message']['content'] ?? ''));
+            $response->getBody()->write(json_encode([
+                'success' => $content !== '',
+                'output' => $content,
+                'error' => $content === '' ? 'The suggestion was not a field value. Try again.' : '',
+            ]));
+            return $response;
+        } catch (\Throwable $e) {
+            $response->getBody()->write(json_encode([
+                'success' => false,
+                'error' => $e->getMessage(),
+            ]));
+            return $response;
+        }
+    }
+
+    private function firstFieldValue(string $generated): string
+    {
+        $lines = preg_split('/\R/u', $generated) ?: [];
+        foreach ($lines as $line) {
+            $line = trim((string) preg_replace('/^\d+[\.\)]\s+/', '', trim((string) $line)));
+            $line = trim((string) preg_replace('/\*\*([^*]+)\*\*/u', '', $line));
+            $line = trim((string) preg_replace('/\*([^*]+)\*/u', '', $line));
+            $line = trim($line, "\"' ");
+            if ($line === '') {
+                continue;
+            }
+            if (preg_match('/^(write |aim for |consider |note:|here (are|is) |suggestion)/i', $line) === 1) {
+                continue;
+            }
+            return $line;
+        }
+
+        return '';
     }
 }
