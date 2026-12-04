@@ -1,0 +1,54 @@
+<html xmlns:f="http://typo3.org/ns/TYPO3/CMS/Fluid/ViewHelpers" xmlns:core="http://typo3.org/ns/TYPO3/CMS/Core/ViewHelpers" data-namespace-typo3-fluid="true">
+<f:layout name="Module"/>
+<f:section name="content">
+    <div class="module t3ai-module">
+        <f:render partial="FreeBackend/ModuleTabs" arguments="{_all}" />
+        <div class="module-body t3js-module-body">
+            <div class="module-body-container t3js-module-body-container">
+                <div class="aiu-module-page">
+                    <div class="aiu-module-content">
+                        <div class="aiu-tab-page-header mb-3">
+                            <div class="aiu-tab-page-header__main min-w-0">
+                                <div class="aiu-providers__heading">
+                                    <h1 class="mb-0">Explore T3AI Premium</h1>
+                                    <p class="text-variant mb-0">You are using T3AI Free. Premium unlocks advanced AI workflows for TYPO3.</p>
+                                </div>
+                            </div>
+                        </div>
+                        <style>
+                            .t3ai-pro-badge {
+                                display: inline-block;
+                                background-color: #146c43;
+                                color: #fff;
+                                font-size: 11px;
+                                font-weight: 700;
+                                line-height: 1.2;
+                                padding: 2px 8px;
+                                border-radius: 4px;
+                            }
+                        </style>
+                        <div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+                            <f:for each="{cards}" as="card">
+                                <div class="col">
+                                    <div class="card h-100">
+                                        <div class="card-body d-flex flex-column">
+                                            <div class="d-flex align-items-center justify-content-between mb-2">
+                                                <span class="t3ai-pro-badge">Pro</span>
+                                                <core:icon identifier="actions-lock" size="small" />
+                                            </div>
+                                            <h2 class="h5 mb-2">{card.title}</h2>
+                                            <p class="mb-2">{card.description}</p>
+                                            <p class="mb-3"><strong>Benefit:</strong> {card.benefit}</p>
+                                            <a class="btn btn-primary mt-auto align-self-start" href="{upgradeProductUrl}" target="_blank" rel="noreferrer">Upgrade to Pro</a>
+                                        </div>
+                                    </div>
+                                </div>
+                            </f:for>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</f:section>
+</html>
